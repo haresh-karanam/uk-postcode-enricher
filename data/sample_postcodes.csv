@@ -1,0 +1,13 @@
+postcode,place
+SW1A 1AA,Houses of Parliament
+EH1 1YZ,Edinburgh Waverley station
+CF10 1BH,Cardiff Central
+BT7 1NN,Queen's University Belfast
+M1 1AE,Manchester Piccadilly
+B33 8TH,Birmingham
+L1 8JQ,Liverpool city centre
+LS1 4DY,Leeds station
+G1 1XW,Glasgow city centre
+OX1 2JD,Oxford city centre
+london,not a postcode
+ZZ9 9ZZ,valid shape but not a real postcode

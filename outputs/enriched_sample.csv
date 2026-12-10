@@ -1,0 +1,13 @@
+place,postcode,found,note,country,region,admin_district,admin_ward,parliamentary_constituency,latitude,longitude,eastings,northings,lsoa,msoa
+Houses of Parliament,SW1A 1AA,yes,,England,London,Westminster,St James's,Cities of London and Westminster,51.50101,-0.141563,529090,179645,Westminster 018C,Westminster 018
+Edinburgh Waverley station,EH1 1YZ,yes,,Scotland,,City of Edinburgh,City Centre,Edinburgh East and Musselburgh,55.950328,-3.193018,325597,673676,"Old Town, Princes Street and Leith Street - 01","Old Town, Princes Street and Leith Street"
+Cardiff Central,CF10 1BH,yes,,Wales,,Cardiff,Cathays,Cardiff South and Penarth,51.480411,-3.178588,318252,176376,Cardiff 032H,Cardiff 032
+Queen's University Belfast,BT7 1NN,yes,,Northern Ireland,,Belfast,Central,Belfast South and Mid Down,54.584766,-5.934438,333589,372685,Botanic_Q,
+Manchester Piccadilly,M1 1AE,yes,,England,North West,Manchester,Piccadilly,Manchester Central,53.483487,-2.231182,384756,398553,Manchester 055F,Manchester 055
+Birmingham,B33 8TH,yes,,England,West Midlands,Birmingham,Yardley West & Stechford,Birmingham Yardley,52.475609,-1.81636,412570,286423,Birmingham 066F,Birmingham 066
+Liverpool city centre,L1 8JQ,yes,,England,North West,Liverpool,City Centre North,Liverpool Riverside,53.404567,-2.987154,334469,390202,Liverpool 061C,Liverpool 061
+Leeds station,LS1 4DY,yes,,England,Yorkshire and The Humber,Leeds,Hunslet & Riverside,Leeds South,53.79515,-1.546669,429960,433298,Leeds 111E,Leeds 111
+Glasgow city centre,G1 1XW,yes,,Scotland,,Glasgow City,Anderston/City/Yorkhill,Glasgow North East,55.861286,-4.24634,259506,665405,City Centre East - 03,City Centre East
+Oxford city centre,OX1 2JD,yes,,England,South East,Oxford,Carfax & Jericho,Oxford West and Abingdon,51.758043,-1.261992,451034,206852,Oxford 008A,Oxford 008
+not a postcode,london,no,invalid postcode format,,,,,,,,,,,
+valid shape but not a real postcode,ZZ9 9ZZ,no,not found,,,,,,,,,,,
