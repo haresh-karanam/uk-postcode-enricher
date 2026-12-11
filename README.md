@@ -24,10 +24,14 @@ python postcodes.py data/sample_postcodes.csv outputs/enriched.csv
 The sample file has 12 postcodes (including one that is not a postcode and one that is well-shaped but does not exist), so the first real run makes exactly one API call. Run the same command again and it answers entirely from the cache.
 
 ```
-python -m pytest -q     # 8 tests, offline, a couple of seconds
+python -m pytest -q     # 17 tests, offline, a couple of seconds
 ```
 
-Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (tests passing, sample run against the live API). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
+Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API) and 11 December 2026 (17 offline tests after adding CSV checks). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
+
+To use a different input column, pass `--column location`. The output still uses `postcode` for the cleaned value. Missing or duplicate headers, conflicting output column names, and rows with the wrong number of fields stop the run before any lookup or output write. Bad postcode values in otherwise well-formed rows still get a note instead of stopping the run.
+
+Live runs send uncached postcodes to postcodes.io, so use the tool only for postcodes you are allowed to share with that service.
 
 ## Sample output
 
