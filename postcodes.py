@@ -151,14 +151,46 @@ def enrich(raw_postcodes: list[str], cache: Cache | None = None,
     return rows
 
 
-def read_csv(path: Path, column: str = "postcode") -> list[dict]:
+def _load_csv(path: Path, column: str | None = None) -> tuple[list[str], list[dict]]:
+    """Read a well-formed CSV, optionally requiring an input postcode column."""
     with open(path, newline="", encoding="utf-8-sig") as f:
-        return list(csv.DictReader(f))
+        reader = csv.reader(f, strict=True)
+        try:
+            header = next(reader, [])
+            if not header or any(not name.strip() for name in header):
+                raise ValueError("CSV needs a header with no blank column names")
+            if len(header) != len(set(header)):
+                raise ValueError("CSV has duplicate column names")
+            if column is not None:
+                if column not in header:
+                    raise ValueError(f"CSV is missing postcode column {column!r}")
+                conflicts = (set(header) - {column}) & (set(FIELDS) | {"found", "note"})
+                if conflicts:
+                    raise ValueError(f"Rename input columns reserved for output: {', '.join(sorted(conflicts))}")
+            rows = []
+            for values in reader:
+                if not values:  # blank line, not a data row
+                    continue
+                if len(values) != len(header):
+                    raise ValueError(f"CSV line {reader.line_num}: expected {len(header)} fields, got {len(values)}")
+                rows.append(dict(zip(header, values)))
+            return header, rows
+        except csv.Error as exc:
+            raise ValueError(f"Invalid CSV near line {reader.line_num}: {exc}") from exc
 
 
-def write_csv(input_rows: list[dict], enriched: list[dict], path: Path) -> None:
+def read_csv(path: Path) -> list[dict]:
+    return _load_csv(path)[1]
+
+
+def write_csv(input_rows: list[dict], enriched: list[dict], path: Path,
+              column: str = "postcode", header: list[str] | None = None) -> None:
+    if len(input_rows) != len(enriched):
+        raise ValueError("Input and enriched row counts do not match")
     path.parent.mkdir(parents=True, exist_ok=True)
-    extra = [k for k in input_rows[0] if k != "postcode"] if input_rows else []
+    if header is None:
+        header = list(input_rows[0]) if input_rows else []
+    extra = [k for k in header if k != column]
     fields = extra + ["postcode", "found", "note"] + [f for f in FIELDS if f != "postcode"]
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
@@ -178,14 +210,17 @@ def main() -> None:
     ap.add_argument("--fresh", action="store_true", help="ignore the cache and re-fetch")
     args = ap.parse_args()
 
-    rows = read_csv(args.input, args.column)
+    try:
+        header, rows = _load_csv(args.input, args.column)
+    except (OSError, ValueError) as exc:
+        ap.error(str(exc))
     cache = None if args.fresh else Cache(args.cache)
     try:
         enriched = enrich([r.get(args.column, "") for r in rows], cache=cache)
     finally:
         if cache:
             cache.close()
-    write_csv(rows, enriched, args.output)
+    write_csv(rows, enriched, args.output, column=args.column, header=header)
 
     found = sum(r["found"] == "yes" for r in enriched)
     invalid = sum(r["note"] == "invalid postcode format" for r in enriched)
