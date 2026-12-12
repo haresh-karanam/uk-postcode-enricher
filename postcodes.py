@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import time
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 API = "https://api.postcodes.io"
@@ -60,10 +61,20 @@ class Cache:
             "CREATE TABLE IF NOT EXISTS postcodes "
             "(postcode TEXT PRIMARY KEY, payload TEXT, fetched_at TEXT)")
 
-    def get(self, postcode: str):
+    def get(self, postcode: str, max_age_days: int | None = None):
+        """Cached payload, or MISSING if never fetched or older than max_age_days."""
         row = self.db.execute(
-            "SELECT payload FROM postcodes WHERE postcode = ?", (postcode,)).fetchone()
-        return json.loads(row[0]) if row else MISSING
+            "SELECT payload, fetched_at FROM postcodes WHERE postcode = ?", (postcode,)).fetchone()
+        if not row:
+            return MISSING
+        if max_age_days is not None and self._age_days(row[1]) > max_age_days:
+            return MISSING  # stale: fetch a fresh answer
+        return json.loads(row[0])
+
+    @staticmethod
+    def _age_days(fetched_at: str) -> float:
+        stamp = datetime.strptime(fetched_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - stamp).total_seconds() / 86400
 
     def put(self, postcode: str, payload) -> None:
         self.db.execute(
@@ -92,22 +103,45 @@ def fetch_batch(postcodes: list[str], opener=None, retries: int = 2) -> dict:
 
     opener = opener or default_opener
     out = {}
+    postcodes = list(dict.fromkeys(postcodes))
     for i in range(0, len(postcodes), BATCH_SIZE):
         chunk = postcodes[i:i + BATCH_SIZE]
         last_err = None
         for attempt in range(retries + 1):
             try:
                 resp = opener(chunk)
+                if not isinstance(resp, dict) or not isinstance(resp.get("result"), list):
+                    raise ValueError("expected a result list")
+                expected = set(chunk)
+                batch = {}
                 for item in resp["result"]:
-                    out[item["query"]] = item["result"]
+                    if not isinstance(item, dict) or "result" not in item:
+                        raise ValueError("expected a query and result for each item")
+                    query = normalize(item.get("query"))
+                    if query not in expected or query in batch:
+                        raise ValueError("unexpected or duplicate query in batch")
+                    batch[query] = item["result"]
+                _check_answers(expected, batch)
+                out.update(batch)
                 break
-            except Exception as e:  # network or JSON failure: retry, then give up loudly
+            except (OSError, ValueError) as e:  # network, JSON or invalid batch
                 last_err = e
                 if attempt < retries:
                     time.sleep(1)
         else:
             raise RuntimeError(f"postcodes.io batch failed after {retries + 1} tries: {last_err}")
     return out
+
+
+def _check_answers(expected: set[str], answers: dict) -> None:
+    """Require an explicit answer per query, including null for not found."""
+    if not isinstance(answers, dict) or answers.keys() != expected:
+        raise ValueError("batch did not answer exactly the requested postcodes")
+    for query, result in answers.items():
+        if result is not None and (
+            not isinstance(result, dict) or normalize(result.get("postcode")) != query
+        ):
+            raise ValueError("result postcode did not match its query")
 
 
 def _row(postcode: str, result, note: str = "") -> dict:
@@ -118,26 +152,28 @@ def _row(postcode: str, result, note: str = "") -> dict:
         row["note"] = note or "not found"
         return row
     row.update({f: result.get(f) if result.get(f) is not None else "" for f in FIELDS})
+    row["postcode"] = postcode
     row["found"] = "yes"
     row["note"] = note
     return row
 
 
 def enrich(raw_postcodes: list[str], cache: Cache | None = None,
-           fetcher=None) -> list[dict]:
+           fetcher=None, max_age_days: int | None = None) -> list[dict]:
     """Enrich a list of raw postcodes, one output row per input, in order."""
     fetcher = fetcher or fetch_batch
     canon = [normalize(p) for p in raw_postcodes]
     missing = []
     answers = {}
     for p in dict.fromkeys(c for c in canon if c):  # unique, order kept
-        hit = cache.get(p) if cache else MISSING
+        hit = cache.get(p, max_age_days) if cache else MISSING
         if hit is MISSING:
             missing.append(p)
         else:
             answers[p] = hit
     if missing:
         fresh = fetcher(missing)
+        _check_answers(set(missing), fresh)
         for p, result in fresh.items():
             answers[p] = result
             if cache:
@@ -147,7 +183,7 @@ def enrich(raw_postcodes: list[str], cache: Cache | None = None,
         if c is None:
             rows.append(_row(str(raw or ""), None, "invalid postcode format"))
         else:
-            rows.append(_row(c, answers.get(c)))
+            rows.append(_row(c, answers[c]))
     return rows
 
 
@@ -208,7 +244,13 @@ def main() -> None:
     ap.add_argument("--column", default="postcode", help="name of the postcode column")
     ap.add_argument("--cache", type=Path, default=CACHE_DB, help="SQLite cache file")
     ap.add_argument("--fresh", action="store_true", help="ignore the cache and re-fetch")
+    ap.add_argument("--cache-max-age-days", type=int, default=None,
+                    help="re-fetch cached answers older than this many days")
     args = ap.parse_args()
+    if args.cache_max_age_days is not None and args.cache_max_age_days < 1:
+        ap.error("--cache-max-age-days must be at least 1")
+    if args.fresh and args.cache_max_age_days is not None:
+        ap.error("--fresh cannot be combined with --cache-max-age-days")
 
     try:
         header, rows = _load_csv(args.input, args.column)
@@ -216,7 +258,10 @@ def main() -> None:
         ap.error(str(exc))
     cache = None if args.fresh else Cache(args.cache)
     try:
-        enriched = enrich([r.get(args.column, "") for r in rows], cache=cache)
+        enriched = enrich([r.get(args.column, "") for r in rows], cache=cache,
+                          max_age_days=args.cache_max_age_days)
+    except (RuntimeError, ValueError) as exc:
+        ap.exit(1, f"Lookup failed: {exc}\n")
     finally:
         if cache:
             cache.close()
