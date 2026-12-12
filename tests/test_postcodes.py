@@ -50,10 +50,11 @@ def test_fetch_batch_chunks_and_maps_results():
         return {"result": [{"query": q, "result": {"postcode": q} if not q.startswith("ZZ") else None}
                            for q in chunk]}
 
-    pcs = [f"SW1A {i}AA" for i in range(10)] * 20 + ["ZZ9 9ZZ"]
+    pcs = [f"SW{i // 10 + 1} {i % 10}AA" for i in range(200)] + ["ZZ9 9ZZ"]
+    pcs += [pcs[0]]
     out = pc.fetch_batch(pcs, opener=opener)
     assert len(calls) == 3 and len(calls[0]) == 100 and len(calls[2]) == 1  # batch size respected
-    assert out["SW1A 1AA"] == {"postcode": "SW1A 1AA"}
+    assert out["SW1 1AA"] == {"postcode": "SW1 1AA"}
     assert out["ZZ9 9ZZ"] is None
 
 
@@ -126,3 +127,69 @@ def test_cli_end_to_end_offline(tmp_path, monkeypatch, capsys):
     printed = capsys.readouterr().out
     assert "1 enriched" in printed and "1 not found" in printed
     assert out.exists()
+
+
+COMPLETE = FIXTURE["SW1A 1AA"]
+
+
+@pytest.mark.parametrize("items", [
+    [],
+    [{"query": "SW1A 1AA"}],
+    [{"query": "EH1 1YZ", "result": None}],
+    [{"query": "SW1A 1AA", "result": {"postcode": "EH1 1YZ"}}],
+    [{"query": "SW1A 1AA", "result": False}],
+    [{"query": "SW1A 1AA", "result": None}] * 2,
+])
+def test_batch_rejects_ambiguous_responses(items):
+    with pytest.raises(RuntimeError, match="batch failed"):
+        pc.fetch_batch(["SW1A 1AA"], opener=lambda _: {"result": items}, retries=0)
+
+
+def test_malformed_batch_does_not_cache_partial_answers(tmp_path):
+    cache = pc.Cache(tmp_path / "c.db")
+    try:
+        with pytest.raises(ValueError, match="exactly the requested"):
+            pc.enrich(["SW1A 1AA", "ZZ9 9ZZ"], cache=cache,
+                      fetcher=lambda _: {"SW1A 1AA": COMPLETE})
+        assert cache.get("SW1A 1AA") is pc.MISSING
+        assert cache.get("ZZ9 9ZZ") is pc.MISSING
+    finally:
+        cache.close()
+
+
+def test_cli_does_not_overwrite_output_when_lookup_fails(tmp_path, monkeypatch, capsys):
+    src, out = tmp_path / "in.csv", tmp_path / "out.csv"
+    src.write_text("postcode\nSW1A 1AA\n")
+    out.write_text("existing output")
+    monkeypatch.setattr(pc, "fetch_batch", lambda _: {})
+    monkeypatch.setattr("sys.argv", ["postcodes.py", "--fresh", str(src), str(out)])
+    with pytest.raises(SystemExit) as err:
+        pc.main()
+    assert err.value.code == 1
+    assert "Lookup failed" in capsys.readouterr().err
+    assert out.read_text() == "existing output"
+
+
+def test_cache_max_age_refetches_stale_entries(tmp_path):
+    cache = pc.Cache(tmp_path / "c.db")
+    cache.put("SW1A 1AA", COMPLETE)
+    cache.put("ZZ9 9ZZ", None)
+    cache.db.execute("UPDATE postcodes SET fetched_at = datetime('now', '-30 days')")
+    cache.db.commit()
+    assert cache.get("SW1A 1AA") == COMPLETE  # no age limit: still a hit
+    assert cache.get("SW1A 1AA", max_age_days=7) is pc.MISSING  # stale under a limit
+
+    assert cache.get("ZZ9 9ZZ") is None
+    assert cache.get("ZZ9 9ZZ", max_age_days=7) is pc.MISSING
+
+    calls = []
+
+    def fetcher(postcodes):
+        calls.append(list(postcodes))
+        return {p: FIXTURE.get(p) for p in postcodes}
+
+    rows = pc.enrich(["SW1A 1AA", "ZZ9 9ZZ"], cache=cache, fetcher=fetcher, max_age_days=7)
+    assert calls == [["SW1A 1AA", "ZZ9 9ZZ"]]  # stale entry was re-fetched
+    assert rows[0]["found"] == "yes"
+    assert cache.get("SW1A 1AA", max_age_days=7) == COMPLETE  # fresh again
+    cache.close()
