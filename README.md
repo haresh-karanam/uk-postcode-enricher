@@ -27,13 +27,22 @@ The sample has 12 rows, including one invalid input and one well-formed postcode
 python -m pytest -q     # 26 offline tests
 ```
 
-Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks) and 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
+Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks), 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches) and 15 December 2026 (the quality summary and 35 offline tests). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
 
 To use a different input column, pass `--column location`. The output still uses `postcode` for the cleaned value. Missing or duplicate headers, conflicting output column names, and rows with the wrong number of fields stop the run before any lookup or output write. Bad postcode values in otherwise well-formed rows still get a note instead of stopping the run.
 
 Use `--cache-max-age-days 30` to re-fetch and replace answers older than 30 days, including cached "not found" answers. With no age limit, entries never expire. `--fresh` bypasses the cache for that run and does not update it.
 
 Live runs send uncached or expired postcodes to postcodes.io, so use the tool only for postcodes you are allowed to share with that service.
+
+To see how good the input data was, pass `--summary quality.md` on a run, or point `quality.py` at any enriched CSV afterwards:
+
+```bash
+python postcodes.py data/sample_postcodes.csv outputs/enriched.csv --summary outputs/quality.md
+python quality.py outputs/enriched_sample.csv --out outputs/quality_sample.md
+```
+
+The report counts enriched, not-found and invalid rows overall and per postcode district (the outward code, like SW1A), and flags any district with at least 5 rows where more than 30% failed, so a systematic problem - a wrong column, a stale extract - shows up as a named flag instead of hiding in a file-wide average. `outputs/quality_sample.md` is the real report for the sample: 12 rows, 10 enriched, no flags. A flag is a prompt to look, not proof the data is wrong: brand-new postcodes can be missing from postcodes.io.
 
 ## Sample output
 
@@ -61,6 +70,7 @@ wrote outputs/enriched_sample.csv
 3. `Cache` is a one-table SQLite wrapper keyed by canonical postcode. A cached `null` is a hit, not a miss - known not-found postcodes are not re-fetched. (That distinction used to be a bug: `get` returned `None` for both, so not-found answers were never really cached. The fix uses a `MISSING` sentinel and has a test.)
 4. `enrich` dedupes, serves what it can from the cache, fetches the rest, and returns exactly one row per input row in order.
 5. `write_csv` merges the enrichment back onto your input columns.
+6. `quality.py` summarises the result: overall and per-district counts, and failure-concentration flags. `postcodes.py --summary` calls it during a run.
 
 ## Design decisions (good interview material)
 
@@ -69,6 +79,7 @@ wrote outputs/enriched_sample.csv
 - **Keep bad rows.** An enrichment pipeline that silently drops invalid input corrupts downstream joins; here every input row maps to exactly one output row with a reason.
 - **Injectable network.** `fetch_batch` takes an `opener` and `enrich` takes a `fetcher`, so tests replay a recorded API response (`tests/fixtures/batch_response.json`, a real response recorded 10 December 2026) and never touch the network.
 - **Stdlib HTTP.** Only `pytest` is a dependency; the API calls use `urllib`, so the tool runs anywhere Python 3.10+ runs.
+- **Quality is a report, not a verdict.** The summary flags districts with concentrated failures against fixed, documented thresholds (5+ rows, over 30% failed), and the report says why a flag can still be innocent.
 
 ## Limits
 
