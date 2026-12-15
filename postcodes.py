@@ -246,6 +246,8 @@ def main() -> None:
     ap.add_argument("--fresh", action="store_true", help="ignore the cache and re-fetch")
     ap.add_argument("--cache-max-age-days", type=int, default=None,
                     help="re-fetch cached answers older than this many days")
+    ap.add_argument("--summary", type=Path, default=None,
+                    help="also write a Markdown data-quality summary of the run here")
     args = ap.parse_args()
     if args.cache_max_age_days is not None and args.cache_max_age_days < 1:
         ap.error("--cache-max-age-days must be at least 1")
@@ -278,6 +280,13 @@ def main() -> None:
     for region, n in sorted(regions.items(), key=lambda kv: -kv[1]):
         print(f"  {region}: {n}")
     print(f"wrote {args.output}")
+    if args.summary is not None:
+        import quality
+        s = quality.summarize(enriched)
+        args.summary.write_text(quality.render_markdown(s, args.output.name), encoding="utf-8")
+        for flag in s["flags"]:
+            print(f"quality flag: {flag}")
+        print(f"wrote {args.summary}")
 
 
 if __name__ == "__main__":
