@@ -237,6 +237,21 @@ def write_csv(input_rows: list[dict], enriched: list[dict], path: Path,
             w.writerow(out)
 
 
+def require_distinct_paths(**paths: Path | None) -> None:
+    """Refuse input/output collisions, including symlinks and hard links."""
+    checked = []
+    for label, path in paths.items():
+        if path is None:
+            continue
+        resolved = path.resolve()
+        for earlier_label, earlier, earlier_resolved in checked:
+            if resolved == earlier_resolved or (
+                path.exists() and earlier.exists() and path.samefile(earlier)
+            ):
+                raise ValueError(f"{earlier_label} and {label} must be different files")
+        checked.append((label, path, resolved))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Enrich a CSV of UK postcodes with geography.")
     ap.add_argument("input", type=Path, help="CSV with a postcode column")
@@ -255,8 +270,10 @@ def main() -> None:
         ap.error("--fresh cannot be combined with --cache-max-age-days")
 
     try:
+        require_distinct_paths(input=args.input, output=args.output, summary=args.summary,
+                               cache=None if args.fresh else args.cache)
         header, rows = _load_csv(args.input, args.column)
-    except (OSError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         ap.error(str(exc))
     cache = None if args.fresh else Cache(args.cache)
     try:
