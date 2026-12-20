@@ -22,8 +22,9 @@ postcode; rows with an invalid shape are reported together under
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
+
+from postcodes import _load_csv, normalize, require_distinct_paths
 
 MIN_ROWS = 5        # a district needs this many rows before a flag is fair
 FLAG_RATE = 0.3     # ...and more than this share of failures to be flagged
@@ -90,11 +91,20 @@ def render_markdown(s: dict, source: str) -> str:
 
 def read_enriched(path: Path) -> list[dict]:
     """Read an enriched CSV written by postcodes.py."""
-    with open(path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    missing = [c for c in COLUMNS if rows and c not in rows[0]]
+    header, rows = _load_csv(path)
+    missing = [c for c in COLUMNS if c not in header]
     if missing:
         raise ValueError(f"{path.name} is missing enriched columns: {', '.join(missing)}")
+    for index, row in enumerate(rows, start=1):
+        found, note, postcode = (row[key] for key in ("found", "note", "postcode"))
+        normalized = normalize(postcode)
+        allowed = ((found, note) == ("yes", "") and normalized is not None
+                   or (found, note) == ("no", "not found") and normalized is not None
+                   or (found, note) == ("no", "invalid postcode format") and normalized is None)
+        if not allowed:
+            raise ValueError(f"Data row {index}: postcode, found and note do not agree")
+        if normalized is not None:
+            row["postcode"] = normalized
     return rows
 
 
@@ -104,8 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="write the Markdown report here (default: print it)")
     args = ap.parse_args(argv)
     try:
+        require_distinct_paths(input=args.input, report=args.out)
         rows = read_enriched(args.input)
-    except (OSError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         ap.error(str(exc))
     s = summarize(rows)
     md = render_markdown(s, args.input.name)
