@@ -106,3 +106,62 @@ def test_postcodes_summary_flag_end_to_end(tmp_path, monkeypatch):
     text = summary.read_text()
     assert text.startswith("# Enrichment quality: `out.csv`")
     assert "1 enriched" in text and "1 not found" in text and "1 invalid" in text
+
+
+@pytest.mark.parametrize("text", ["", "postcode\n", "postcode,found,note,note\n",
+                                  "postcode,found,note\nSW1A 1AA,yes\n",
+                                  'postcode,found,note\n"broken,yes,\n',
+                                  "postcode,found,note\nSW1A 1AA,maybe,\n",
+                                  "postcode,found,note\nSW1A 1AA,yes,not found\n",
+                                  "postcode,found,note\nlondon,no,not found\n"])
+def test_rejects_bad_enriched_csv_before_replacing_report(tmp_path, text):
+    source = tmp_path / "enriched.csv"
+    source.write_text(text)
+    report = tmp_path / "report.md"
+    report.write_text("existing report")
+    with pytest.raises(SystemExit) as exc:
+        q.main([str(source), "--out", str(report)])
+    assert exc.value.code == 2
+    assert report.read_text() == "existing report"
+
+
+def test_reader_normalizes_valid_values_and_keeps_actual_invalid_rows(tmp_path):
+    source = tmp_path / "enriched.csv"
+    source.write_text("postcode,found,note\n sw1a1aa ,yes,\n,no,invalid postcode format\n")
+    rows = q.read_enriched(source)
+    assert rows[0]["postcode"] == "SW1A 1AA"
+    assert q.summarize(rows)["invalid"] == 1
+
+
+def test_quality_refuses_report_hardlinked_to_input(tmp_path):
+    source = tmp_path / "enriched.csv"
+    original = "postcode,found,note\n"
+    source.write_text(original)
+    alias = tmp_path / "report.md"
+    alias.hardlink_to(source)
+    with pytest.raises(SystemExit) as exc:
+        q.main([str(source), "--out", str(alias)])
+    assert exc.value.code == 2
+    assert source.read_text() == original
+
+
+@pytest.mark.parametrize("conflict", ["input-output", "output-summary", "cache-summary"])
+def test_enricher_checks_file_conflicts_before_lookup(tmp_path, monkeypatch, conflict):
+    import postcodes as pc
+    source = tmp_path / "in.csv"
+    source.write_text("postcode\nSW1A 1AA\n")
+    output, report, cache = (tmp_path / name for name in ("out.csv", "report.md", "cache.db"))
+    if conflict == "input-output":
+        output.symlink_to(source)
+    elif conflict == "output-summary":
+        report = output
+    else:
+        report = cache
+    monkeypatch.setattr(pc, "fetch_batch", lambda _: pytest.fail("must not look up a postcode"))
+    monkeypatch.setattr(sys, "argv", ["postcodes.py", str(source), str(output),
+                                      "--summary", str(report), "--cache", str(cache)])
+    with pytest.raises(SystemExit) as exc:
+        pc.main()
+    assert exc.value.code == 2
+    assert source.read_text() == "postcode\nSW1A 1AA\n"
+    assert not cache.exists()
