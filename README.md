@@ -27,7 +27,7 @@ The sample has 12 rows, including one invalid input and one well-formed postcode
 python -m pytest -q     # 26 offline tests
 ```
 
-Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks), 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches) and 15 December 2026 (the quality summary and 35 offline tests). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
+Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks), 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches) 15 December 2026 (the quality summary and 35 offline tests), and 20 December 2026 (report validation and file collision checks; 48 offline tests). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
 
 To use a different input column, pass `--column location`. The output still uses `postcode` for the cleaned value. Missing or duplicate headers, conflicting output column names, and rows with the wrong number of fields stop the run before any lookup or output write. Bad postcode values in otherwise well-formed rows still get a note instead of stopping the run.
 
@@ -43,6 +43,8 @@ python quality.py outputs/enriched_sample.csv --out outputs/quality_sample.md
 ```
 
 The report counts enriched, not-found and invalid rows overall and per postcode district (the outward code, like SW1A), and flags any district with at least 5 rows where more than 30% failed, so a systematic problem - a wrong column, a stale extract - shows up as a named flag instead of hiding in a file-wide average. `outputs/quality_sample.md` is the real report for the sample: 12 rows, 10 enriched, no flags. A flag is a prompt to look, not proof the data is wrong: brand-new postcodes can be missing from postcodes.io.
+
+The standalone summary checks the enriched CSV header even if there are no data rows. It rejects broken CSV records or inconsistent postcode, `found` and `note` values before writing a report. Use separate files for the input, enriched output, summary and active SQLite cache. The commands reject matching paths, symlinks and hard links that point to the same file. Existing output files at separate paths can still be replaced.
 
 ## Sample output
 
