@@ -35,7 +35,7 @@ POSTCODE_RE = re.compile(r"^\s*([A-Za-z]{1,2}\d[A-Za-z\d]?)\s*(\d[A-Za-z]{2})\s*
 
 FIELDS = ["postcode", "country", "region", "admin_district", "admin_ward",
           "parliamentary_constituency", "latitude", "longitude",
-          "eastings", "northings", "lsoa", "msoa"]
+          "eastings", "northings", "lsoa", "lsoa_code", "msoa"]
 
 MISSING = object()  # sentinel: not in the cache (a cached None means "known not-found")
 
@@ -151,7 +151,10 @@ def _row(postcode: str, result, note: str = "") -> dict:
         row["found"] = "no"
         row["note"] = note or "not found"
         return row
-    row.update({f: result.get(f) if result.get(f) is not None else "" for f in FIELDS})
+    row.update({f: result.get(f) if result.get(f) is not None else ""
+                for f in FIELDS if f != "lsoa_code"})
+    # postcodes.io returns the LSOA name in `lsoa`; the code lives under `codes`.
+    row["lsoa_code"] = (result.get("codes") or {}).get("lsoa") or ""
     row["postcode"] = postcode
     row["found"] = "yes"
     row["note"] = note
@@ -220,14 +223,16 @@ def read_csv(path: Path) -> list[dict]:
 
 
 def write_csv(input_rows: list[dict], enriched: list[dict], path: Path,
-              column: str = "postcode", header: list[str] | None = None) -> None:
+              column: str = "postcode", header: list[str] | None = None,
+              extra_fields: tuple = ()) -> None:
     if len(input_rows) != len(enriched):
         raise ValueError("Input and enriched row counts do not match")
     path.parent.mkdir(parents=True, exist_ok=True)
     if header is None:
         header = list(input_rows[0]) if input_rows else []
     extra = [k for k in header if k != column]
-    fields = extra + ["postcode", "found", "note"] + [f for f in FIELDS if f != "postcode"]
+    fields = (extra + ["postcode", "found", "note"]
+              + [f for f in FIELDS if f != "postcode"] + list(extra_fields))
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
@@ -263,6 +268,10 @@ def main() -> None:
                     help="re-fetch cached answers older than this many days")
     ap.add_argument("--summary", type=Path, default=None,
                     help="also write a Markdown data-quality summary of the run here")
+    ap.add_argument("--deprivation", action="store_true",
+                    help="add English deprivation deciles and rank from the bundled 2025 lookup")
+    ap.add_argument("--deprivation-lookup", type=Path, default=None,
+                    help="use a different deprivation lookup file")
     args = ap.parse_args()
     if args.cache_max_age_days is not None and args.cache_max_age_days < 1:
         ap.error("--cache-max-age-days must be at least 1")
@@ -284,7 +293,18 @@ def main() -> None:
     finally:
         if cache:
             cache.close()
-    write_csv(rows, enriched, args.output, column=args.column, header=header)
+    extra_fields = ()
+    deprivation_stats = None
+    if args.deprivation:
+        import deprivation as dep
+        try:
+            lookup = dep.load(args.deprivation_lookup or dep.LOOKUP)
+        except (OSError, ValueError) as exc:
+            ap.exit(1, f"Deprivation lookup failed: {exc}\n")
+        deprivation_stats = dep.attach(enriched, lookup)
+        extra_fields = dep.COLUMNS
+    write_csv(rows, enriched, args.output, column=args.column, header=header,
+              extra_fields=extra_fields)
 
     found = sum(r["found"] == "yes" for r in enriched)
     invalid = sum(r["note"] == "invalid postcode format" for r in enriched)
@@ -296,6 +316,11 @@ def main() -> None:
             regions[r["region"] or r["country"]] = regions.get(r["region"] or r["country"], 0) + 1
     for region, n in sorted(regions.items(), key=lambda kv: -kv[1]):
         print(f"  {region}: {n}")
+    if deprivation_stats:
+        print(f"  deprivation: {deprivation_stats['matched']} matched, "
+              f"{deprivation_stats['outside_england']} outside England, "
+              f"{deprivation_stats['unknown_lsoa']} unknown LSOA, "
+              f"{deprivation_stats['no_lsoa']} with no LSOA")
     print(f"wrote {args.output}")
     if args.summary is not None:
         import quality
