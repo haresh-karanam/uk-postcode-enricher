@@ -2,3 +2,4 @@
 __pycache__/
 *.pyc
 postcodes_cache.db
+data/imd2025_lsoa.csv.gz
