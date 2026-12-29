@@ -95,7 +95,9 @@ def test_write_csv_adds_the_extra_columns_last():
     assert "lsoa" in header
 
 
-def test_bundled_lookup_is_real_and_complete():
+@pytest.mark.skipif(not dep.LOOKUP.exists(),
+                    reason="the lookup is built locally from the published file")
+def test_local_lookup_is_real_and_complete():
     lookup = dep.load()
     assert len(lookup) == 33755
     assert all(code.startswith("E") for code in lookup)
