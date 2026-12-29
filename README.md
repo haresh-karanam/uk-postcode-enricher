@@ -24,10 +24,10 @@ python postcodes.py data/sample_postcodes.csv outputs/enriched.csv
 The sample has 12 rows, including one invalid input and one well-formed postcode that the API did not recognise. A run with an empty cache sends one batch if it succeeds on the first try. Run the same command again and it answers entirely from the cache.
 
 ```
-python -m pytest -q     # 55 offline tests
+python -m pytest -q     # 54 offline tests, plus one that checks a built lookup
 ```
 
-Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks), 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches) 15 December 2026 (the quality summary and 35 offline tests), 20 December 2026 (report validation and file collision checks; 48 offline tests) and 29 December 2026 (the English deprivation join, the LSOA code fix and 55 offline tests). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
+Every run behind this README was done by the AI assistant on Linux with Python 3.10 on 10 December 2026 (sample run against the live API), 11 December 2026 (CSV checks), 12 December 2026 (26 offline tests covering CSVs, cache age and invalid API batches) 15 December 2026 (the quality summary and 35 offline tests), 20 December 2026 (report validation and file collision checks; 48 offline tests) and 29 December 2026 (the English deprivation join, the LSOA code fix and 54 offline tests, with a 55th that checks a built lookup when one is present). It has not been run on a Mac, so if a step fails there, the error message is the lead to follow.
 
 To use a different input column, pass `--column location`. The output still uses `postcode` for the cleaned value. Missing or duplicate headers, conflicting output column names, and rows with the wrong number of fields stop the run before any lookup or output write. Bad postcode values in otherwise well-formed rows still get a note instead of stopping the run.
 
@@ -55,7 +55,7 @@ The published file is about 10 MB, so the repo ships the loader rather than a co
 ```bash
 curl -L -o /tmp/iod2025.csv \
   'https://assets.publishing.service.gov.uk/media/691ded56d140bbbaa59a2a7d/File_7_IoD2025_All_Ranks_Scores_Deciles_Population_Denominators.csv'
-python deprivation.py --build /tmp/iod2025.csv      # writes data/imd2025_lsoa.csv.gz, about 320 KB
+python deprivation.py --build /tmp/iod2025.csv      # writes data/imd2025_lsoa.csv.gz (about 320 KB, git-ignored)
 python deprivation.py --show E01004736              # check one LSOA
 ```
 
